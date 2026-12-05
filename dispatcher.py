@@ -199,7 +199,7 @@ def dispatch_single(need: str, preset: str, timeout_s: int,
                 return rec
         else:
             rec["answer"] = "未找到 PDF 路径，请在需求中给出完整 .pdf 路径，例如：用 paperreview-agent 审 F:\\xxx\\main.pdf"
-            rec["status"] = "ok"
+            rec["status"] = "needs-input"
             return rec
     backoffs = [30, 60, 120, 240, 480]
     quota = ("429", "rate limit", "rate_limit", "quota", "token_plan")
@@ -435,6 +435,12 @@ def main() -> int:
                   f"- 会话: {state['dispatch']['sessionId']}",
                   f"- 转录: transcript_{task_id}.md", "",
                   state["dispatch"]["answer"][:2000], ""]
+    elif state.get("dispatch"):
+        d = state["dispatch"]
+        lines += ["## 执行结果（未完成）", "",
+                  f"- preset: {d['preset']}",
+                  f"- status: {d['status']}", "",
+                  d["answer"][:2000], ""]
     lines += ["## 主张边界", "",
               "- 路由由校准过的 classify-judge 给出（构造即真值 gold 校准）；",
               "  分类歧义/失败一律升级用户，不猜。",
