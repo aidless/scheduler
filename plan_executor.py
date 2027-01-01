@@ -15,7 +15,6 @@
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 ROUTABLE = ["research-collab", "qa-gate", "daily-assistant", "standard"]
@@ -45,34 +44,42 @@ PLANNER_PROMPT = """你是任务规划器。用户需求是复合需求（含多
 
 
 def extract_plan_json(text: str) -> dict | None:
-    """从回答里提取含 subtasks 的 JSON 对象（L104：多候选解析，不取首个花括号）。"""
-    candidates = re.findall(r"\{.*\}", text, flags=re.DOTALL)
-    for cand in sorted(candidates, key=len):
+    """从回答里提取含 subtasks 的 JSON 对象（L104：扫描每个 '{' 起点，跳过无关对象）。"""
+    if not isinstance(text, str):
+        raise TypeError(f"extract_plan_json 需要 str，收到 {type(text).__name__}")
+    decoder = json.JSONDecoder()
+    pos = 0
+    while True:
+        start = text.find("{", pos)
+        if start < 0:
+            return None
         try:
-            obj = json.loads(cand)
+            obj, end = decoder.raw_decode(text, start)
         except (json.JSONDecodeError, ValueError):
+            pos = start + 1
             continue
         if isinstance(obj, dict) and isinstance(obj.get("subtasks"), list):
             return obj
-    return None
+        pos = end if end > start else start + 1
 
 
 def verify_plan(plan: dict) -> tuple[list[str], dict]:
     """确定性校验；返回 (errors, cleaned_plan)。protection 由关键词强制标记。"""
     errors: list[str] = []
+    if not isinstance(plan, dict):
+        return ["计划不是 JSON 对象"], {}
     subs = plan.get("subtasks")
     if not isinstance(subs, list) or not subs:
         return ["subtasks 缺失或为空"], {}
+    if not all(isinstance(s, dict) for s in subs):
+        return ["存在非对象的子任务"], {}
     ids = [s.get("id") for s in subs]
-    if any(i is None for i in ids):
-        errors.append("存在无 id 的子任务")
+    if any(not isinstance(i, str) or not i.strip() for i in ids):
+        return ["存在 id 缺失、非字符串或为空的子任务"], {}
     if len(set(ids)) != len(ids):
         errors.append(f"子任务 id 重复: {ids}")
     cleaned = []
     for s in subs:
-        if not isinstance(s, dict):
-            errors.append("子任务不是对象")
-            continue
         text = str(s.get("text") or "").strip()
         preset = str(s.get("preset") or "").strip()
         if not text:
